@@ -79,9 +79,10 @@ internal fun parseProviderText(raw: String): Lyrics? {
   val content = unwrapEnvelope(raw) ?: return null
   return when {
     TtmlLyrics.looksLike(content) -> {
-      val songwriters = TtmlLyrics.parseSongwriters(content).takeIf { it.isNotEmpty() }
-      TtmlLyrics.parse(content)?.let { lyricsFromSynced(it)?.copy(songwriters = songwriters) }
-        ?: TtmlLyrics.parsePlain(content)?.takeIf { it.isNotEmpty() }?.let { lines ->
+      val parsed = TtmlLyrics.parseDocument(content) ?: return null
+      val songwriters = parsed.songwriters.takeIf { it.isNotEmpty() }
+      parsed.synced?.let { lyricsFromSynced(it)?.copy(songwriters = songwriters) }
+        ?: parsed.plain?.takeIf { it.isNotEmpty() }?.let { lines ->
           Lyrics(
             plain = lines,
             synced = null,

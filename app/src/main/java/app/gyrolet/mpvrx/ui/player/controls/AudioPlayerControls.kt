@@ -3304,6 +3304,7 @@ fun AudioPlayerControls(
                     currentLine?.line?.trim() ?: ""
                   }
 
+                val estimatedWordAnimation by audioPreferences.lyricsEstimatedWordAnimation.collectAsState()
                 AnimatedContent(
                   targetState = Triple(currentLine, syncedLines.getOrNull(activeIndex + 1)?.time, displayText),
                   transitionSpec = {
@@ -3331,7 +3332,6 @@ fun AudioPlayerControls(
                   contentAlignment = Alignment.CenterStart,
                   modifier = Modifier.fillMaxWidth(),
                 ) { (line, nextLineTime, text) ->
-                  val estimatedWordAnimation by audioPreferences.lyricsEstimatedWordAnimation.collectAsState()
                   val words =
                     if (line != null && text == line.line.trim()) {
                       line.words?.takeIf { list -> list.any { !it.estimated } || estimatedWordAnimation }

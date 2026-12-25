@@ -34,6 +34,12 @@ import javax.xml.parsers.DocumentBuilderFactory
  * separates words. That is the whole trick to reading this format.
  */
 internal object TtmlLyrics {
+  internal data class ParsedDocument(
+    val synced: List<SyncedLine>?,
+    val plain: List<String>?,
+    val songwriters: List<String>,
+  )
+
   /** Roles that are not sung lead text: alternate renderings attached as metadata. */
   private const val TRANSLATION_ROLE = "x-translation"
   private const val ROMANIZATION_ROLE = "x-roman"
@@ -41,13 +47,15 @@ internal object TtmlLyrics {
   /** Apple's marker for the backing or answering voice. */
   private const val BACKGROUND_ROLE = "x-bg"
 
+  private val WHITESPACE_REGEX = Regex("\\s+")
+
   fun looksLike(ttml: String): Boolean =
     unescapeTtml(ttml).let { content ->
       content.contains(Regex("""<tt(?:\s|>)""", RegexOption.IGNORE_CASE)) ||
         content.contains("http://www.w3.org/ns/ttml", ignoreCase = true)
     }
 
-  fun parse(ttml: String): List<SyncedLine>? =
+  private fun parseDom(ttml: String): org.w3c.dom.Document? =
     runCatching {
       // A DOCTYPE alone declares nothing we resolve (the entity resolver below answers
       // every fetch with empty input), and generic TTML writers commonly emit one, so
@@ -74,42 +82,65 @@ internal object TtmlLyrics {
         factory.newDocumentBuilder().apply {
           setEntityResolver { _, _ -> InputSource(StringReader("")) }
         }
-      val document = builder.parse(InputSource(StringReader(content)))
-      val agentTypes = parseAgentTypes(document)
-      val headTranslations = parseHeadTextMap(document, "translation")
-      val headTransliterations = parseHeadTextMap(document, "transliteration")
+      builder.parse(InputSource(StringReader(content)))
+    }.getOrNull()
+
+  /**
+   * Parses a TTML document once and extracts songwriters, duet agent types,
+   * head translation/transliteration maps, synced lines, and plain fallback lines
+   * from the same DOM tree.
+   */
+  fun parseDocument(ttml: String): ParsedDocument? {
+    val document = parseDom(ttml) ?: return null
+    val meta = scanDocumentMeta(document)
+    val paragraphs = timedParagraphs(document)
+    val timedLines =
+      runCatching {
+        val lines = ArrayList<TimedLine>(paragraphs.size)
+        for (paragraph in paragraphs) {
+          lineFrom(paragraph, meta.headTranslations, meta.headTransliterations)?.let(lines::add)
+        }
+        lines.withDuetAlignment(meta.agentTypes).withInstrumentalGaps()
+      }.getOrNull()?.takeIf { lines -> lines.any { it.line.isNotBlank() } }
+    val plainLines =
+      if (timedLines == null) {
+        paragraphs
+          .mapNotNull { paragraph ->
+            val sb = StringBuilder()
+            appendPlainText(paragraph, sb)
+            sb.toString().replace(WHITESPACE_REGEX, " ").trim().takeIf { it.isNotEmpty() }
+          }.takeIf { it.isNotEmpty() }
+      } else {
+        null
+      }
+    return ParsedDocument(
+      synced = timedLines,
+      plain = plainLines,
+      songwriters = meta.songwriters,
+    )
+  }
+
+  fun parse(ttml: String): List<SyncedLine>? =
+    runCatching {
+      val document = parseDom(ttml) ?: return null
+      val meta = scanDocumentMeta(document)
       val paragraphs = timedParagraphs(document)
       val lines = ArrayList<TimedLine>(paragraphs.size)
       for (paragraph in paragraphs) {
-        lineFrom(paragraph, headTranslations, headTransliterations)?.let(lines::add)
+        lineFrom(paragraph, meta.headTranslations, meta.headTransliterations)?.let(lines::add)
       }
-      lines.withDuetAlignment(agentTypes).withInstrumentalGaps()
+      lines.withDuetAlignment(meta.agentTypes).withInstrumentalGaps()
     }.getOrNull()?.takeIf { lines -> lines.any { it.line.isNotBlank() } }
 
   /** Extracts untimed `<p>` lines from an unsynced TTML document as plain lyrics. */
   fun parsePlain(ttml: String): List<String>? =
     runCatching {
-      require(!ttml.contains("<!ENTITY", ignoreCase = true))
-      val content = stripDoctype(unescapeTtml(ttml))
-      val factory =
-        DocumentBuilderFactory.newInstance().apply {
-          isNamespaceAware = false
-          harden("http://apache.org/xml/features/disallow-doctype-decl")
-          harden("http://xml.org/sax/features/external-general-entities", false)
-          harden("http://xml.org/sax/features/external-parameter-entities", false)
-          harden(XMLConstants.FEATURE_SECURE_PROCESSING)
-          val _ = runCatching { isExpandEntityReferences = false }
-        }
-      val builder =
-        factory.newDocumentBuilder().apply {
-          setEntityResolver { _, _ -> InputSource(StringReader("")) }
-        }
-      val document = builder.parse(InputSource(StringReader(content)))
+      val document = parseDom(ttml) ?: return null
       timedParagraphs(document)
         .mapNotNull { paragraph ->
           val sb = StringBuilder()
           appendPlainText(paragraph, sb)
-          sb.toString().replace(Regex("\\s+"), " ").trim().takeIf { it.isNotEmpty() }
+          sb.toString().replace(WHITESPACE_REGEX, " ").trim().takeIf { it.isNotEmpty() }
         }
     }.getOrNull()?.takeIf { it.isNotEmpty() }
 
@@ -133,22 +164,7 @@ internal object TtmlLyrics {
   /** Reads `<iTunesMetadata><songwriters><songwriter>` credits if present. */
   fun parseSongwriters(ttml: String): List<String> =
     runCatching {
-      require(!ttml.contains("<!ENTITY", ignoreCase = true))
-      val content = stripDoctype(unescapeTtml(ttml))
-      val factory =
-        DocumentBuilderFactory.newInstance().apply {
-          isNamespaceAware = false
-          harden("http://apache.org/xml/features/disallow-doctype-decl")
-          harden("http://xml.org/sax/features/external-general-entities", false)
-          harden("http://xml.org/sax/features/external-parameter-entities", false)
-          harden(XMLConstants.FEATURE_SECURE_PROCESSING)
-          val _ = runCatching { isExpandEntityReferences = false }
-        }
-      val builder =
-        factory.newDocumentBuilder().apply {
-          setEntityResolver { _, _ -> InputSource(StringReader("")) }
-        }
-      val document = builder.parse(InputSource(StringReader(content)))
+      val document = parseDom(ttml) ?: return emptyList()
       val nodes = document.getElementsByTagName("songwriter")
       (0 until nodes.length)
         .mapNotNull { nodes.item(it)?.textContent?.trim()?.takeIf { name -> name.isNotEmpty() } }
@@ -217,19 +233,61 @@ internal object TtmlLyrics {
     return ""
   }
 
-  private fun parseAgentTypes(document: org.w3c.dom.Document): Map<String, String> {
-    val map = HashMap<String, String>()
+  private data class DocumentMeta(
+    val agentTypes: Map<String, String>,
+    val headTranslations: Map<String, String>,
+    val headTransliterations: Map<String, String>,
+    val songwriters: List<String>,
+  )
+
+  private fun scanDocumentMeta(document: org.w3c.dom.Document): DocumentMeta {
+    val agentTypes = HashMap<String, String>()
+    val headTranslations = HashMap<String, String>()
+    val headTransliterations = HashMap<String, String>()
+    val songwriters = LinkedHashSet<String>()
     val nodes = document.getElementsByTagName("*")
     for (i in 0 until nodes.length) {
       val el = nodes.item(i) as? Element ?: continue
-      if (!el.tagName.equals("agent", ignoreCase = true) && !el.tagName.endsWith(":agent", ignoreCase = true)) {
-        continue
+      val tag = el.tagName
+      when {
+        tag.equals("agent", ignoreCase = true) || tag.endsWith(":agent", ignoreCase = true) -> {
+          val id = el.qualified("xml:id").ifEmpty { el.getAttribute("id") }
+          val type = el.getAttribute("type").lowercase()
+          if (id.isNotEmpty() && type.isNotEmpty()) agentTypes[id] = type
+        }
+        tag.equals("translation", ignoreCase = true) || tag.endsWith(":translation", ignoreCase = true) -> {
+          collectHeadTexts(el, headTranslations)
+        }
+        tag.equals("transliteration", ignoreCase = true) || tag.endsWith(":transliteration", ignoreCase = true) -> {
+          collectHeadTexts(el, headTransliterations)
+        }
+        tag.equals("songwriter", ignoreCase = true) || tag.endsWith(":songwriter", ignoreCase = true) -> {
+          el.textContent?.trim()?.takeIf { it.isNotEmpty() }?.let(songwriters::add)
+        }
       }
-      val id = el.qualified("xml:id").ifEmpty { el.getAttribute("id") }
-      val type = el.getAttribute("type").lowercase()
-      if (id.isNotEmpty() && type.isNotEmpty()) map[id] = type
     }
-    return map
+    return DocumentMeta(
+      agentTypes = agentTypes,
+      headTranslations = headTranslations,
+      headTransliterations = headTransliterations,
+      songwriters = songwriters.toList(),
+    )
+  }
+
+  private fun collectHeadTexts(
+    container: Element,
+    result: MutableMap<String, String>,
+  ) {
+    val children = container.childNodes
+    for (j in 0 until children.length) {
+      val textEl = children.item(j) as? Element ?: continue
+      val textTag = textEl.tagName
+      if (!textTag.equals("text", ignoreCase = true) && !textTag.endsWith(":text", ignoreCase = true)) continue
+      val key = textEl.getAttribute("for").trim()
+      if (key.isEmpty() || result.containsKey(key)) continue
+      val text = textEl.textContent?.replace(WHITESPACE_REGEX, " ")?.trim().orEmpty()
+      if (text.isNotEmpty()) result[key] = text
+    }
   }
 
   /**
@@ -274,32 +332,6 @@ internal object TtmlLyrics {
         }
       timed.copy(line = timed.line.copy(alignEnd = alignEnd))
     }
-  }
-
-  private fun parseHeadTextMap(
-    document: org.w3c.dom.Document,
-    containerLocalName: String,
-  ): Map<String, String> {
-    val result = HashMap<String, String>()
-    val containers = document.getElementsByTagName("*")
-    for (i in 0 until containers.length) {
-      val container = containers.item(i) as? Element ?: continue
-      val tag = container.tagName
-      if (!tag.equals(containerLocalName, ignoreCase = true) && !tag.endsWith(":$containerLocalName", ignoreCase = true)) {
-        continue
-      }
-      val children = container.childNodes
-      for (j in 0 until children.length) {
-        val textEl = children.item(j) as? Element ?: continue
-        val textTag = textEl.tagName
-        if (!textTag.equals("text", ignoreCase = true) && !textTag.endsWith(":text", ignoreCase = true)) continue
-        val key = textEl.getAttribute("for").trim()
-        if (key.isEmpty() || result.containsKey(key)) continue
-        val text = textEl.textContent?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
-        if (text.isNotEmpty()) result[key] = text
-      }
-    }
-    return result
   }
 
   private fun lineFrom(

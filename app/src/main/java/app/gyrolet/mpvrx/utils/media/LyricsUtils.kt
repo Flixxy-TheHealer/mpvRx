@@ -42,8 +42,9 @@ object LyricsUtils {
     // embedded metadata and future sources) gets the same millisecond-accurate line
     // and word timeline instead of accidentally displaying XML as plain lyrics.
     if (TtmlLyrics.looksLike(lyricsText)) {
-      val timedLines = TtmlLyrics.parse(lyricsText).orEmpty()
-      val songwriters = TtmlLyrics.parseSongwriters(lyricsText).takeIf { it.isNotEmpty() }
+      val parsed = TtmlLyrics.parseDocument(lyricsText)
+      val timedLines = parsed?.synced.orEmpty()
+      val songwriters = parsed?.songwriters?.takeIf { it.isNotEmpty() }
       if (timedLines.isNotEmpty()) {
         return Lyrics(
           plain = timedLines.map { it.line },
@@ -53,7 +54,7 @@ object LyricsUtils {
           songwriters = songwriters,
         ).withBackgroundVocals()
       }
-      val plainLines = TtmlLyrics.parsePlain(lyricsText).orEmpty()
+      val plainLines = parsed?.plain.orEmpty()
       return Lyrics(
         plain = plainLines,
         synced = null,

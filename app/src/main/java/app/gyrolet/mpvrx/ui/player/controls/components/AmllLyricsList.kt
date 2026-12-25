@@ -287,11 +287,11 @@ internal fun AmllLyricsList(
     return tops to (footerTop + baseShift)
   }
 
-  fun clampUserScrollOffset(
+  fun computeClampedTargets(
     focusIndex: Int,
     rawOffset: Float,
-  ): Float {
-    if (lines.isEmpty() || viewportHeightPx <= 0) return 0f
+  ): Triple<Float, FloatArray, Float> {
+    if (lines.isEmpty() || viewportHeightPx <= 0) return Triple(0f, FloatArray(0), 0f)
     val (baseTops, baseFooterTop) = computeTargets(focusIndex, 0f)
     val firstTop = baseTops.firstOrNull() ?: 0f
     val lastBottom =
@@ -303,7 +303,11 @@ internal fun AmllLyricsList(
     // Keep the first line at or above anchorYPx, and the last line/footer at or below anchorYPx.
     val maxOffset = (anchorYPx - firstTop).coerceAtLeast(0f)
     val minOffset = (anchorYPx - lastBottom).coerceAtMost(0f)
-    return rawOffset.coerceIn(minOffset, maxOffset)
+    val clampedOffset = rawOffset.coerceIn(minOffset, maxOffset)
+    if (clampedOffset != 0f) {
+      for (i in baseTops.indices) baseTops[i] += clampedOffset
+    }
+    return Triple(clampedOffset, baseTops, baseFooterTop + clampedOffset)
   }
 
   fun startSpringClock() {
@@ -492,8 +496,8 @@ internal fun AmllLyricsList(
               change.consume()
               velocityTracker.addPosition(change.uptimeMillis, change.position)
               val focus = activeLineIndex.coerceAtLeast(0)
-              val clampedOffset = clampUserScrollOffset(focus, userScrollOffsetPx + dragAmount)
-              val (clampedTops, footerTop) = computeTargets(focus, clampedOffset)
+              val (clampedOffset, clampedTops, footerTop) =
+                computeClampedTargets(focus, userScrollOffsetPx + dragAmount)
               userScrollOffsetPx = clampedOffset
               // Move immediately 1:1 with the finger.
               for (i in springs.indices) {
@@ -516,14 +520,13 @@ internal fun AmllLyricsList(
                       lastNanos = frameNanos
                       val focus = activeLineIndex.coerceAtLeast(0)
                       val nextRaw = userScrollOffsetPx + vel * dt
-                      val clampedOffset = clampUserScrollOffset(focus, nextRaw)
+                      val (clampedOffset, tops, footerTop) = computeClampedTargets(focus, nextRaw)
                       if (clampedOffset != nextRaw) {
                         vel = 0f
                       } else {
                         vel *= exp(-4.2f * dt)
                       }
                       userScrollOffsetPx = clampedOffset
-                      val (tops, footerTop) = computeTargets(focus, clampedOffset)
                       for (i in springs.indices) {
                         springs[i].snapTo(tops[i])
                         currentPositions[i] = tops[i]
