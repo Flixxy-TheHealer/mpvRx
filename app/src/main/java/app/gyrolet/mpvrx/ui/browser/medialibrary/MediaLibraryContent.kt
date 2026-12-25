@@ -87,6 +87,7 @@ import app.gyrolet.mpvrx.ui.browser.fab.AppFabMenuItem
 import app.gyrolet.mpvrx.ui.browser.fab.AppToggleFab
 import app.gyrolet.mpvrx.ui.browser.fab.AppToggleFabIcon
 import app.gyrolet.mpvrx.ui.browser.fab.FabPlacement
+import app.gyrolet.mpvrx.ui.browser.fab.WithOptionalLiquidGlassBackdrop
 import app.gyrolet.mpvrx.ui.browser.fab.FabScrollHelper
 import app.gyrolet.mpvrx.ui.browser.playlist.ALL_VIDEOS_PLAYLIST_ID
 import app.gyrolet.mpvrx.ui.browser.selection.rememberSelectionManager
@@ -618,7 +619,8 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
       onDismiss = { isFabExpanded.value = false },
     )
 
-    val isFabShouldBeVisible =
+    WithOptionalLiquidGlassBackdrop(backdrop = bottomBarBackdrop) {
+      val isFabShouldBeVisible =
         filteredVideosWithInfo.isNotEmpty() &&
           showQuickPlayFab &&
           !selectionManager.isInSelectionMode &&
@@ -679,6 +681,7 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
       ) {
         if (!quickPlayFabDirect) {
           AppFabMenuItem(
+            visible = menuVisible,
             onClick = {
               isFabExpanded.value = false
               filePicker.launch(
@@ -696,6 +699,7 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
           )
 
           AppFabMenuItem(
+            visible = menuVisible,
             onClick = {
               isFabExpanded.value = false
               coroutineScope.launch {
@@ -719,6 +723,7 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
           )
         }
       }
+    }
 
     AnimatedVisibility(
       visible = showFloatingBottomBar,

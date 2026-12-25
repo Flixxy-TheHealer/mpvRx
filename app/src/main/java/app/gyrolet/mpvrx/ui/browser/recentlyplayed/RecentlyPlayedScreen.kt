@@ -91,10 +91,13 @@ import app.gyrolet.mpvrx.ui.browser.components.fastScrollGlyph
 import app.gyrolet.mpvrx.ui.browser.components.rememberSwipePlaybackInfo
 import app.gyrolet.mpvrx.ui.browser.components.rememberVideoSwipeActions
 import app.gyrolet.mpvrx.ui.browser.dialogs.RecentSortDialog
+import app.gyrolet.mpvrx.presentation.components.captureLiquidGlassBackdrop
+import app.gyrolet.mpvrx.ui.browser.components.rememberBrowserBottomBarBackdrop
 import app.gyrolet.mpvrx.ui.browser.fab.AppFabMenuItem
 import app.gyrolet.mpvrx.ui.browser.fab.AppToggleFab
 import app.gyrolet.mpvrx.ui.browser.fab.AppToggleFabIcon
 import app.gyrolet.mpvrx.ui.browser.fab.FabPlacement
+import app.gyrolet.mpvrx.ui.browser.fab.WithOptionalLiquidGlassBackdrop
 import app.gyrolet.mpvrx.ui.browser.fab.FabScrollHelper
 import app.gyrolet.mpvrx.ui.browser.playlist.PlaylistDetailScreen
 import app.gyrolet.mpvrx.ui.browser.selection.rememberSelectionManager
@@ -264,11 +267,13 @@ object RecentlyPlayedScreen : Screen {
       navigateTab(recentlyPlayedFilter.ordinal)
     }
 
+    val fabBackdrop = rememberBrowserBottomBarBackdrop()
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
       contentWindowInsets = FabPlacement.scaffoldInsets(),
       modifier =
         Modifier
+          .captureLiquidGlassBackdrop(fabBackdrop)
           .onSizeChanged { size ->
           contentWidthDp =
             with(density) {
@@ -551,7 +556,8 @@ object RecentlyPlayedScreen : Screen {
       onDismiss = { isFabExpanded.value = false },
     )
 
-    val isFabShouldBeVisible =
+    WithOptionalLiquidGlassBackdrop(backdrop = fabBackdrop) {
+      val isFabShouldBeVisible =
         showQuickPlayFab &&
           !selectionManager.isInSelectionMode &&
           isFabVisible.value &&
@@ -622,6 +628,7 @@ object RecentlyPlayedScreen : Screen {
       ) {
         if (!quickPlayFabDirect) {
           AppFabMenuItem(
+            visible = menuVisible,
             onClick = {
               isFabExpanded.value = false
               filePicker.launch(FileTypeUtils.videoPickerMimeTypes())
@@ -637,6 +644,7 @@ object RecentlyPlayedScreen : Screen {
           )
 
           AppFabMenuItem(
+            visible = menuVisible,
             onClick = {
               isFabExpanded.value = false
               coroutineScope.launch {
@@ -667,6 +675,7 @@ object RecentlyPlayedScreen : Screen {
           )
 
           AppFabMenuItem(
+            visible = menuVisible,
             onClick = {
               isFabExpanded.value = false
               showLinkDialog.value = true
@@ -681,6 +690,7 @@ object RecentlyPlayedScreen : Screen {
             },
           )
         }
+      }
     }
     }
   }
