@@ -91,6 +91,7 @@ fun LyricsProviderSheet(
   val playback by PlaybackSession.state.collectAsState()
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val embedLyrics = rememberLyricsEmbedAction(viewModel)
 
   PlayerSheet(
     onDismissRequest,
@@ -141,26 +142,7 @@ fun LyricsProviderSheet(
               itemCount = 2,
               onClick = {
                 exportMenuExpanded = false
-                val mediaPath = playback.currentItem?.originalUri
-                scope.launch {
-                  LyricsExporter
-                    .embedInAudioFile(context, mediaPath, currentLyrics)
-                    .onSuccess { summary ->
-                      Toast
-                        .makeText(
-                          context,
-                          context.getString(R.string.lyrics_embed_success, summary),
-                          Toast.LENGTH_SHORT,
-                        ).show()
-                    }.onFailure { error ->
-                      Toast
-                        .makeText(
-                          context,
-                          context.getString(R.string.lyrics_embed_failed, error.message ?: "error"),
-                          Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                }
+                embedLyrics(playback.currentItem?.originalUri, currentLyrics)
               },
             )
           }

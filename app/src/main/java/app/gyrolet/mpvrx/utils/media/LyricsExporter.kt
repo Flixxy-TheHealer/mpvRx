@@ -4,14 +4,21 @@
 
 package app.gyrolet.mpvrx.utils.media
 
+import android.app.RecoverableSecurityException
+import android.content.ContentUris
 import android.content.Context
+import android.content.IntentSender
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.provider.OpenableColumns
+import app.gyrolet.mpvrx.R
 import app.gyrolet.mpvrx.domain.lyrics.Lyrics
 import app.gyrolet.mpvrx.domain.lyrics.SyncedLine
 import app.gyrolet.mpvrx.domain.lyrics.SyncedWord
 import com.kyant.taglib.TagLib
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -214,6 +221,189 @@ object LyricsExporter {
         "$displayName ($ext)"
       }
     }
+
+  sealed interface EmbedResult {
+    data class Success(
+      val summary: String,
+    ) : EmbedResult
+
+    data class NeedsWriteConsent(
+      val intentSender: IntentSender,
+      val audioUri: Uri,
+    ) : EmbedResult
+
+    data class Failure(
+      val error: Throwable,
+    ) : EmbedResult
+  }
+
+  /**
+   * Play Store-only Scoped Storage single-file embed using MediaStore write consent
+   * and a safe cache-file swap so original audio files are never corrupted mid-write.
+   */
+  suspend fun embedInAudioFileScoped(
+    context: Context,
+    mediaPath: String?,
+    lyrics: Lyrics,
+    preAuthorizedUri: Uri? = null,
+  ): EmbedResult =
+    withContext(Dispatchers.IO) {
+      val rawPath = mediaPath?.takeIf { it.isNotBlank() }
+        ?: return@withContext EmbedResult.Failure(IllegalStateException("No local audio file path"))
+
+      val audioUri =
+        preAuthorizedUri
+          ?: resolveMediaStoreAudioUri(context, rawPath)
+          ?: return@withContext EmbedResult.Failure(
+            IllegalStateException(context.getString(R.string.lyrics_embed_not_indexed)),
+          )
+
+      // Android 11+ (API 30+): ask MediaStore for single-file write consent before opening output stream.
+      if (preAuthorizedUri == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        return@withContext try {
+          val intentSender =
+            MediaStore.createWriteRequest(context.contentResolver, listOf(audioUri)).intentSender
+          EmbedResult.NeedsWriteConsent(intentSender, audioUri)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          EmbedResult.Failure(e)
+        }
+      }
+
+      val ext = preferredExtension(lyrics)
+      val payload = serialize(lyrics, ext)
+      val displayName = resolveDisplayName(context, audioUri, rawPath)
+      val fileExtension =
+        displayName.substringAfterLast('.', "").takeIf { it.isNotBlank() && it.length <= 8 }
+          ?: resolveLocalPath(context, rawPath)?.let { File(it).extension.takeIf { e -> e.isNotBlank() } }
+          ?: "tmp"
+      val tempFile = File.createTempFile("lyrics_embed_", ".$fileExtension", context.cacheDir)
+
+      try {
+        // 1. Copy original audio file into a cache temp file preserving extension.
+        val inputStream =
+          context.contentResolver.openInputStream(audioUri)
+            ?: error("Could not read audio file")
+        inputStream.use { source ->
+          tempFile.outputStream().use { destination ->
+            source.copyTo(destination)
+            destination.flush()
+          }
+        }
+
+        // 2. Run existing TagLib wrapper on the temp file (no C++/JNI changes).
+        val tagLibSaved =
+          ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_WRITE).use { descriptor ->
+            val existing = TagLib.getMetadata(descriptor.dup().detachFd(), readPictures = false)
+            val updated = HashMap<String, Array<String>>()
+            existing?.propertyMap?.forEach { (key, values) -> updated[key] = values }
+            updated["LYRICS"] = arrayOf(payload)
+            TagLib.savePropertyMap(descriptor.dup().detachFd(), updated)
+          }
+
+        // 3. Safety guard: never truncate or overwrite the original if TagLib failed or output is empty.
+        check(tagLibSaved && tempFile.exists() && tempFile.length() > 0L) {
+          "TagLib could not write LYRICS tag to $displayName"
+        }
+
+        // 4. Stream modified temp file back into MediaStore URI with write + truncate.
+        val outputStream =
+          context.contentResolver.openOutputStream(audioUri, "wt")
+            ?: error("Could not open audio file for writing")
+        outputStream.use { destination ->
+          tempFile.inputStream().use { source ->
+            source.copyTo(destination)
+          }
+          destination.flush()
+        }
+
+        EmbedResult.Success("$displayName ($ext)")
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: SecurityException) {
+        if (
+          Build.VERSION.SDK_INT == Build.VERSION_CODES.Q &&
+          e is RecoverableSecurityException &&
+          preAuthorizedUri == null
+        ) {
+          EmbedResult.NeedsWriteConsent(e.userAction.actionIntent.intentSender, audioUri)
+        } else {
+          EmbedResult.Failure(e)
+        }
+      } catch (e: Exception) {
+        EmbedResult.Failure(e)
+      } finally {
+        tempFile.delete()
+      }
+    }
+
+  private fun resolveDisplayName(
+    context: Context,
+    audioUri: Uri,
+    rawPath: String,
+  ): String =
+    runCatching {
+      context.contentResolver
+        .query(audioUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { cursor ->
+          val col = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+          if (col >= 0 && cursor.moveToFirst()) cursor.getString(col) else null
+        }
+    }.getOrNull()
+      ?.takeIf { it.isNotBlank() }
+      ?: resolveLocalPath(context, rawPath)?.let { File(it).name }
+      ?: "audio file"
+
+  @Suppress("DEPRECATION")
+  private fun resolveMediaStoreAudioUri(
+    context: Context,
+    rawPath: String,
+  ): Uri? {
+    if (rawPath.startsWith("content://", ignoreCase = true)) {
+      val parsed = Uri.parse(rawPath)
+      if (parsed.authority == MediaStore.AUTHORITY) return parsed
+    }
+
+    val localPath = resolveLocalPath(context, rawPath) ?: return null
+    val collectionUris =
+      buildList {
+        add(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          val externalVolume = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+          if (externalVolume != MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) {
+            add(externalVolume)
+          }
+        }
+      }
+
+    for (collection in collectionUris) {
+      val found =
+        runCatching {
+          context.contentResolver
+            .query(
+              collection,
+              arrayOf(MediaStore.Audio.Media._ID),
+              "${MediaStore.Audio.Media.DATA} = ?",
+              arrayOf(localPath),
+              null,
+            )?.use { cursor ->
+              if (cursor.moveToFirst()) {
+                val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
+                if (idCol >= 0) {
+                  ContentUris.withAppendedId(collection, cursor.getLong(idCol))
+                } else {
+                  null
+                }
+              } else {
+                null
+              }
+            }
+        }.getOrNull()
+      if (found != null) return found
+    }
+    return null
+  }
 
   private fun resolveLocalPath(
     context: Context,

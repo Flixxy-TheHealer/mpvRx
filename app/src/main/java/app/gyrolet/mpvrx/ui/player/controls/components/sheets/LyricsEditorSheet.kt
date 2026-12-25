@@ -240,6 +240,7 @@ fun LyricsEditorSheet(
   onDismiss: () -> Unit,
 ) {
   val editTarget by viewModel.lyricsEditTarget.collectAsState()
+  val embedLyrics = rememberLyricsEmbedAction(viewModel)
   val target = editTarget
   if (target == null) {
     PlayerSheet(
@@ -409,25 +410,7 @@ fun LyricsEditorSheet(
                 itemCount = optionCount,
                 onClick = {
                   optionsExpanded = false
-                  scope.launch {
-                    LyricsExporter
-                      .embedInAudioFile(context, target.mediaPath, activeLyrics)
-                      .onSuccess { summary ->
-                        android.widget.Toast
-                          .makeText(
-                            context,
-                            context.getString(R.string.lyrics_embed_success, summary),
-                            android.widget.Toast.LENGTH_SHORT,
-                          ).show()
-                      }.onFailure { error ->
-                        android.widget.Toast
-                          .makeText(
-                            context,
-                            context.getString(R.string.lyrics_embed_failed, error.message ?: "error"),
-                            android.widget.Toast.LENGTH_SHORT,
-                          ).show()
-                      }
-                  }
+                  embedLyrics(target.mediaPath, activeLyrics)
                 },
               )
             }
