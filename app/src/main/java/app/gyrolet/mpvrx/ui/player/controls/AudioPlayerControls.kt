@@ -2739,7 +2739,11 @@ fun AudioPlayerControls(
             }
           @OptIn(ExperimentalTextApi::class)
           val morphT =
-            if (inAppSheet != null && !inAppSheet.openedFromMiniPlayer && !inAppSheet.collapsingToMiniPlayer) {
+            if (inAppSheet != null &&
+              inAppSheet.spatialZoomEnabled &&
+              !inAppSheet.openedFromMiniPlayer &&
+              !inAppSheet.collapsingToMiniPlayer
+            ) {
               inAppSheet.expansion.coerceIn(0f, 1f)
             } else {
               1f
