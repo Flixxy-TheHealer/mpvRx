@@ -130,9 +130,11 @@ internal fun isLocalPathInFolder(
   return normalizedPath.startsWith("$normalizedFolder/", ignoreCase = true)
 }
 
+private val STORAGE_ROOT_REGEX = Regex("^/storage/[^/]+$", RegexOption.IGNORE_CASE)
+
 private fun isStorageRootPath(normalizedPath: String): Boolean =
   normalizedPath.equals("/storage/emulated/0", ignoreCase = true) ||
-    normalizedPath.matches(Regex("^/storage/[^/]+$", RegexOption.IGNORE_CASE)) ||
+    normalizedPath.matches(STORAGE_ROOT_REGEX) ||
     normalizedPath.equals("/sdcard", ignoreCase = true)
 
 /** The real path behind an external-storage document or tree URI, or null for other providers. */

@@ -173,12 +173,12 @@ object MusicLibraryScanner {
                 indexedAlbum == null || folderName == null || indexedAlbum.equals(folderName, ignoreCase = true)
               val needsTagProbe =
                 indexedArtist == null || needsAlbumVerification || isMatroska
-              val diskModified = file?.takeIf(File::exists)?.let { it.lastModified() / 1000L } ?: dateModified
-              val diskSize = file?.takeIf(File::exists)?.length() ?: size
-              val effectiveModified = maxOf(dateModified, diskModified)
-              val effectiveSize = if (diskSize > 0L) diskSize else size
               val cachedTags =
                 if (!forceRefresh && needsTagProbe) {
+                  val existingFile = file?.takeIf(File::exists)
+                  val effectiveModified = existingFile?.let { maxOf(dateModified, it.lastModified() / 1000L) } ?: dateModified
+                  val diskSize = existingFile?.length() ?: 0L
+                  val effectiveSize = if (diskSize > 0L) diskSize else size
                   val tagKey = fileTagCacheKey(contentUri, indexedArtist, indexedAlbum, effectiveModified, effectiveSize)
                   usedTagKeys.add(tagKey)
                   fileTagCache[tagKey]
