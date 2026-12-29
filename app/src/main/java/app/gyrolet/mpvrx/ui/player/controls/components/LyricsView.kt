@@ -344,7 +344,17 @@ fun LyricsView(
               lyricsViewportWidthPx = it.width
             }
             .then(if (lyricsGlassEnabled) Modifier.layerBackdrop(lyricsLayerBackdrop) else Modifier)
-            .then(if (hasLyrics) Modifier.hazeSource(lyricsBackdrop).lyricsEdgeFade() else Modifier),
+            .then(
+              if (hasLyrics) {
+                if (lyricsGlassEnabled) {
+                  Modifier.lyricsEdgeFade()
+                } else {
+                  Modifier.hazeSource(lyricsBackdrop).lyricsEdgeFade()
+                }
+              } else {
+                Modifier
+              },
+            ),
         contentAlignment = Alignment.Center,
       ) {
         val activeLyrics = state.lyrics
@@ -899,7 +909,7 @@ fun LyricsView(
         }
       }
 
-      if (hasLyrics && lyricsViewportPx > 0) {
+      if (hasLyrics && lyricsViewportPx > 0 && !lyricsGlassEnabled) {
         val edgeHeight = with(density) { (lyricsViewportPx * 0.22f).toDp().coerceAtMost(96.dp) }
         LyricsEdgeVignette(
           backdrop = lyricsBackdrop,
