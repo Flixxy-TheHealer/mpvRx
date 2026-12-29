@@ -60,7 +60,6 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
-import com.kyant.backdrop.shadow.Shadow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.awaitFrame
@@ -179,7 +178,7 @@ fun Modifier.controlLiquidGlassSurface(
     }
   val shadow =
     remember(shadowElevation, glowStrength) {
-      Shadow(
+      com.kyant.backdrop.shadow.Shadow(
         radius = shadowElevation,
         color = Color.Black.copy(alpha = 0.14f * glowStrength),
       )
