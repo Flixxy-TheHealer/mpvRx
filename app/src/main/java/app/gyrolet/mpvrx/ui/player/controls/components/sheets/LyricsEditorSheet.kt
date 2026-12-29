@@ -78,10 +78,10 @@ import app.gyrolet.mpvrx.presentation.components.PlayerSheet
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.liquidglass.LocalKyantPlayerBackdrop
-import app.gyrolet.mpvrx.ui.liquidglass.connectedGlassRim
 import app.gyrolet.mpvrx.ui.liquidglass.drawShapeTint
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassActive
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassEffects
+import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassTint
 import app.gyrolet.mpvrx.ui.liquidglass.rememberLiquidGlassSettings
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
@@ -144,8 +144,7 @@ fun LyricsEditAction(
       )
     val glowStrength = if (enabled) 1f else 0.45f
     if (glassEnabled && backdrop != null) {
-      val tintColor =
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (pressed) 0.42f else 0.34f)
+      val tintColor = liquidGlassTint(pressed = pressed, enabled = enabled)
       Box(
         modifier =
           modifier
@@ -156,31 +155,27 @@ fun LyricsEditAction(
               effects = {
                 liquidGlassEffects(
                   glassSettings,
-                  blurRadius = 8.dp.toPx(),
-                  refractionHeight = 8.dp.toPx(),
-                  refractionAmount = 14.dp.toPx(),
+                  blurRadius = 6.dp.toPx(),
+                  refractionHeight = 12.dp.toPx(),
+                  refractionAmount = 20.dp.toPx(),
                   vibrant = true,
                   refractionEnabled = !reducedMotion,
                 )
               },
               highlight = {
                 glassSettings.highlight(
-                  Highlight.Ambient.copy(alpha = (if (reducedMotion) 0.28f else 0.52f) * glowStrength),
+                  Highlight.Ambient.copy(alpha = (if (reducedMotion) 0.22f else 0.42f) * glowStrength),
                 )
               },
               shadow = {
                 Shadow(radius = 3.dp, color = Color.Black.copy(alpha = 0.16f * glowStrength))
               },
               innerShadow = {
-                InnerShadow(radius = 2.dp, color = Color.White.copy(alpha = 0.14f * glowStrength))
+                InnerShadow(radius = 2.dp, color = Color.White.copy(alpha = 0.18f * glowStrength))
               },
               onDrawSurface = {
                 drawShapeTint(shape, glassSettings.surfaceColor(tintColor))
               },
-            ).connectedGlassRim(
-              shape = shape,
-              joinedAtTop = false,
-              strength = glowStrength * glassSettings.highlightStrength.coerceAtMost(1f),
             ).clip(shape)
             .clickable(
               interactionSource = interactionSource,
@@ -246,7 +241,7 @@ fun LyricsEditorSheet(
     PlayerSheet(
       onDismiss,
       title = stringResource(R.string.lyrics_editor_title),
-      useFrostedGlass = false,
+      useFrostedGlass = true,
     ) {
       Text(stringResource(R.string.lyrics_editor_unavailable), modifier = Modifier.padding(20.dp))
     }
@@ -370,7 +365,7 @@ fun LyricsEditorSheet(
     customMaxWidth = if (compactHeight) 720.dp else null,
     dragToDismiss = false,
     confirmDismiss = confirmClose,
-    useFrostedGlass = false,
+    useFrostedGlass = true,
   ) {
     Column(
       modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),

@@ -50,7 +50,6 @@ import androidx.compose.ui.util.fastCoerceIn
 import app.gyrolet.mpvrx.preferences.AppearancePreferences
 import app.gyrolet.mpvrx.preferences.LiquidGlassHighlightStyle
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
-import app.gyrolet.mpvrx.ui.player.controls.PlayerButtonAlpha
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.BackdropEffectScope
 import com.kyant.backdrop.effects.blur
@@ -123,12 +122,31 @@ object LiquidControlColors {
   val content: Color
     @Composable get() = MaterialTheme.colorScheme.onSurface
   val surface: Color
-    @Composable get() =
-      MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-        alpha = PlayerButtonAlpha.GLASS_CONTAINER,
-      )
+    @Composable get() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
   val selectedSurface: Color
-    @Composable get() = accent.copy(alpha = PlayerButtonAlpha.SELECTED_GLASS_CONTAINER)
+    @Composable get() = accent.copy(alpha = 0.34f)
+}
+
+/**
+ * Adaptive stained Liquid Glass tint following Apple HIG's clear/tinted Liquid Glass guidance.
+ * Keeps resting controls luminous and translucent instead of opaque surface greys, gives
+ * selected toggles a subtle Monet tint, and elevates primary actions (e.g. Play/Pause).
+ */
+@Composable
+fun liquidGlassTint(
+  selected: Boolean = false,
+  pressed: Boolean = false,
+  prominent: Boolean = false,
+  enabled: Boolean = true,
+): Color {
+  val colors = MaterialTheme.colorScheme
+  return when {
+    !enabled -> colors.onSurface.copy(alpha = 0.05f)
+    prominent -> colors.primary.copy(alpha = if (pressed) 0.78f else 0.66f)
+    selected -> colors.primary.copy(alpha = if (pressed) 0.44f else 0.34f)
+    pressed -> colors.onSurface.copy(alpha = 0.16f)
+    else -> colors.onSurface.copy(alpha = 0.08f)
+  }
 }
 
 data class LiquidGlassSettings(

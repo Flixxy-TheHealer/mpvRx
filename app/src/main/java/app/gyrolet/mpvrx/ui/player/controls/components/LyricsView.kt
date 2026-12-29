@@ -25,6 +25,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -58,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
@@ -109,11 +111,14 @@ import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.liquidglass.LocalKyantPlayerBackdrop
-import app.gyrolet.mpvrx.ui.liquidglass.connectedGlassRim
 import app.gyrolet.mpvrx.ui.liquidglass.drawShapeTint
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassActive
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassEffects
+import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassTint
 import app.gyrolet.mpvrx.ui.liquidglass.rememberLiquidGlassSettings
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
@@ -291,6 +296,19 @@ fun LyricsView(
   val hasEmbedded = state.embeddedLyrics != null && state.embeddedLyrics?.isValid() == true
   val hasLyrics = state.lyrics?.let { !it.synced.isNullOrEmpty() || !it.plain.isNullOrEmpty() } == true
   val lyricsBackdrop = rememberHazeState()
+  val lyricsGlassEnabled = liquidGlassActive()
+  val parentBackdrop = LocalKyantPlayerBackdrop.current
+  val lyricsLayerBackdrop = rememberLayerBackdrop()
+  val floatingGlassBackdrop =
+    if (lyricsGlassEnabled) {
+      if (parentBackdrop != null) {
+        rememberCombinedBackdrop(parentBackdrop, lyricsLayerBackdrop)
+      } else {
+        lyricsLayerBackdrop
+      }
+    } else {
+      null
+    }
 
   Surface(
     modifier =
@@ -313,6 +331,7 @@ fun LyricsView(
               lyricsViewportPx = it.height
               lyricsViewportWidthPx = it.width
             }
+            .then(if (lyricsGlassEnabled) Modifier.layerBackdrop(lyricsLayerBackdrop) else Modifier)
             .then(if (hasLyrics) Modifier.hazeSource(lyricsBackdrop).lyricsEdgeFade() else Modifier),
         contentAlignment = Alignment.Center,
       ) {
@@ -885,6 +904,7 @@ fun LyricsView(
       }
 
       // Optional title and source chips sit on top of the lyrics.
+      CompositionLocalProvider(LocalKyantPlayerBackdrop provides floatingGlassBackdrop) {
       Column(
         modifier =
           Modifier
@@ -928,33 +948,51 @@ fun LyricsView(
 
         if (hasEmbedded) {
           val glassEnabled = liquidGlassActive() && LocalKyantPlayerBackdrop.current != null
+          val isEmbeddedSelected =
+            state.selectedSource == LyricsSourceType.EMBEDDED || state.selectedSource == LyricsSourceType.LOCAL
+          val isOnlineSelected = state.selectedSource == LyricsSourceType.ONLINE
+          val embeddedLabel =
+            when {
+              state.hasSavedEdits -> stringResource(R.string.lyrics_source_edited)
+              state.embeddedLyrics?.sourceType == LyricsSourceType.LOCAL ->
+                stringResource(R.string.lyrics_source_local)
+              else -> stringResource(R.string.lyrics_source_embedded)
+            }
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            if (hasEmbedded) {
-              val isEmbeddedSelected =
-                state.selectedSource == LyricsSourceType.EMBEDDED || state.selectedSource == LyricsSourceType.LOCAL
-              val embeddedLabel =
-                when {
-                  state.hasSavedEdits -> stringResource(R.string.lyrics_source_edited)
-                  state.embeddedLyrics?.sourceType == LyricsSourceType.LOCAL ->
-                    stringResource(R.string.lyrics_source_local)
-                  else -> stringResource(R.string.lyrics_source_embedded)
-                }
-              if (glassEnabled) {
+            if (glassEnabled && !isAudiobook) {
+              // Single grouped glass capsule for Embedded | Online with a Monet-tinted selected thumb.
+              val embeddedThumbColor by animateColorAsState(
+                targetValue = if (isEmbeddedSelected) liquidGlassTint(selected = true) else Color.Transparent,
+                animationSpec = if (AppMotion.playerReducedMotion()) androidx.compose.animation.core.snap() else AppMotion.Effect.Color,
+                label = "embeddedSegmentTint",
+              )
+              val onlineThumbColor by animateColorAsState(
+                targetValue = if (isOnlineSelected) liquidGlassTint(selected = true) else Color.Transparent,
+                animationSpec = if (AppMotion.playerReducedMotion()) androidx.compose.animation.core.snap() else AppMotion.Effect.Color,
+                label = "onlineSegmentTint",
+              )
+              Row(
+                modifier =
+                  Modifier
+                    .height(36.dp)
+                    .lyricsLiquidGlassSurface(
+                      shape = CircleShape,
+                      tintColor = liquidGlassTint(),
+                      shadowElevation = 6.dp,
+                    ).padding(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
                 Box(
                   modifier =
                     Modifier
-                      .height(32.dp)
-                      .lyricsLiquidGlassSurface(
-                        shape = CircleShape,
-                        tintColor =
-                          MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                            alpha = if (isEmbeddedSelected) 0.50f else 0.34f,
-                          ),
-                      ).clip(CircleShape)
+                      .height(30.dp)
+                      .clip(CircleShape)
+                      .background(embeddedThumbColor)
                       .clickable(onClick = { viewModel.switchLyricsSource(LyricsSourceType.EMBEDDED) }),
                   contentAlignment = Alignment.Center,
                 ) {
@@ -970,36 +1008,12 @@ fun LyricsView(
                     modifier = Modifier.padding(horizontal = 16.dp),
                   )
                 }
-              } else {
-                FilterChip(
-                  selected = isEmbeddedSelected,
-                  onClick = { viewModel.switchLyricsSource(LyricsSourceType.EMBEDDED) },
-                  label = {
-                    Text(embeddedLabel, fontWeight = FontWeight.Bold)
-                  },
-                  colors =
-                    FilterChipDefaults.filterChipColors(
-                      selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                      selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                )
-              }
-            }
-
-            if (hasEmbedded && !isAudiobook) {
-              val isOnlineSelected = state.selectedSource == LyricsSourceType.ONLINE
-              if (glassEnabled) {
                 Box(
                   modifier =
                     Modifier
-                      .height(32.dp)
-                      .lyricsLiquidGlassSurface(
-                        shape = CircleShape,
-                        tintColor =
-                          MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                            alpha = if (isOnlineSelected) 0.50f else 0.34f,
-                          ),
-                      ).clip(CircleShape)
+                      .height(30.dp)
+                      .clip(CircleShape)
+                      .background(onlineThumbColor)
                       .clickable(onClick = { viewModel.switchLyricsSource(LyricsSourceType.ONLINE) }),
                   contentAlignment = Alignment.Center,
                 ) {
@@ -1015,7 +1029,45 @@ fun LyricsView(
                     modifier = Modifier.padding(horizontal = 16.dp),
                   )
                 }
-              } else {
+              }
+            } else if (glassEnabled) {
+              Box(
+                modifier =
+                  Modifier
+                    .height(32.dp)
+                    .lyricsLiquidGlassSurface(
+                      shape = CircleShape,
+                      tintColor = liquidGlassTint(selected = isEmbeddedSelected),
+                    ).clip(CircleShape)
+                    .clickable(onClick = { viewModel.switchLyricsSource(LyricsSourceType.EMBEDDED) }),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = embeddedLabel,
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                  color =
+                    if (isEmbeddedSelected) {
+                      MaterialTheme.colorScheme.onSurface
+                    } else {
+                      MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                  modifier = Modifier.padding(horizontal = 16.dp),
+                )
+              }
+            } else {
+              FilterChip(
+                selected = isEmbeddedSelected,
+                onClick = { viewModel.switchLyricsSource(LyricsSourceType.EMBEDDED) },
+                label = {
+                  Text(embeddedLabel, fontWeight = FontWeight.Bold)
+                },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                  ),
+              )
+              if (!isAudiobook) {
                 FilterChip(
                   selected = isOnlineSelected,
                   onClick = { viewModel.switchLyricsSource(LyricsSourceType.ONLINE) },
@@ -1042,8 +1094,10 @@ fun LyricsView(
           }
         }
       }
+      }
 
       // Error line and the edit / translate / sync footer sit on top of the lyrics.
+      CompositionLocalProvider(LocalKyantPlayerBackdrop provides floatingGlassBackdrop) {
       Column(
         modifier =
           Modifier
@@ -1114,13 +1168,10 @@ fun LyricsView(
                           ).lyricsLiquidGlassSurface(
                             shape = translateShape,
                             tintColor =
-                              MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                                alpha =
-                                  when {
-                                    state.isTranslationActive -> 0.50f
-                                    translatePressed -> 0.42f
-                                    else -> 0.34f
-                                  },
+                              liquidGlassTint(
+                                selected = state.isTranslationActive,
+                                pressed = translatePressed,
+                                enabled = !state.isLoading,
                               ),
                             glowStrength = if (!state.isLoading) 1f else 0.45f,
                           ).clip(translateShape)
@@ -1236,13 +1287,9 @@ fun LyricsView(
                           ).lyricsLiquidGlassSurface(
                             shape = fullscreenShape,
                             tintColor =
-                              MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                                alpha =
-                                  when {
-                                    isLyricsFullscreen -> 0.50f
-                                    fullscreenPressed -> 0.42f
-                                    else -> 0.34f
-                                  },
+                              liquidGlassTint(
+                                selected = isLyricsFullscreen,
+                                pressed = fullscreenPressed,
                               ),
                           ).clip(fullscreenShape)
                           .clickable(
@@ -1463,13 +1510,9 @@ fun LyricsView(
                           .lyricsLiquidGlassSurface(
                             shape = syncShape,
                             tintColor =
-                              MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                                alpha =
-                                  when {
-                                    state.syncOffsetMs != 0 -> 0.50f
-                                    syncPressed -> 0.42f
-                                    else -> 0.34f
-                                  },
+                              liquidGlassTint(
+                                selected = state.syncOffsetMs != 0,
+                                pressed = syncPressed,
                               ),
                           ).clip(syncShape)
                           .clickable(
@@ -1542,11 +1585,14 @@ fun LyricsView(
         // tall, which 16.dp of bottom padding lines up with.
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
       ) {
-        JumpToActiveLineButton(
-          listState = listState,
-          activeLineIndex = activeLineIndex,
-          onClick = jumpToActiveLine,
-        )
+        CompositionLocalProvider(LocalKyantPlayerBackdrop provides floatingGlassBackdrop) {
+          JumpToActiveLineButton(
+            listState = listState,
+            activeLineIndex = activeLineIndex,
+            onClick = jumpToActiveLine,
+          )
+        }
+      }
       }
     }
   }
@@ -1635,12 +1681,26 @@ private fun JumpToActiveLineButton(
   onClick: () -> Unit,
 ) {
   val activeAbove = activeLineIndex >= 0 && activeLineIndex < listState.firstVisibleItemIndex
+  val glassEnabled = liquidGlassActive() && LocalKyantPlayerBackdrop.current != null
   Surface(
     onClick = onClick,
     shape = RoundedCornerShape(50),
-    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-    shadowElevation = 2.dp,
-    modifier = Modifier.height(28.dp),
+    color = if (glassEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+    shadowElevation = if (glassEnabled) 0.dp else 2.dp,
+    modifier =
+      Modifier
+        .height(28.dp)
+        .then(
+          if (glassEnabled) {
+            Modifier.lyricsLiquidGlassSurface(
+              shape = CircleShape,
+              tintColor = liquidGlassTint(),
+              shadowElevation = 5.dp,
+            )
+          } else {
+            Modifier
+          },
+        ),
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 9.dp),
@@ -2237,16 +2297,16 @@ private fun Modifier.lyricsLiquidGlassSurface(
   val backdrop = LocalKyantPlayerBackdrop.current ?: return this
   val glassSettings = rememberLiquidGlassSettings()
   val reducedMotion = AppMotion.playerReducedMotion()
-  val highlightAlpha = (if (reducedMotion) 0.28f else 0.52f) * glowStrength
+  val highlightAlpha = (if (reducedMotion) 0.22f else 0.42f) * glowStrength
   return drawBackdrop(
     backdrop = backdrop,
     shape = { shape },
     effects = {
       liquidGlassEffects(
         glassSettings,
-        blurRadius = 8.dp.toPx(),
-        refractionHeight = 8.dp.toPx(),
-        refractionAmount = 14.dp.toPx(),
+        blurRadius = 6.dp.toPx(),
+        refractionHeight = 12.dp.toPx(),
+        refractionAmount = 20.dp.toPx(),
         vibrant = true,
         refractionEnabled = !reducedMotion,
       )
@@ -2263,15 +2323,11 @@ private fun Modifier.lyricsLiquidGlassSurface(
     innerShadow = {
       InnerShadow(
         radius = 2.dp,
-        color = Color.White.copy(alpha = 0.14f * glowStrength),
+        color = Color.White.copy(alpha = 0.18f * glowStrength),
       )
     },
     onDrawSurface = {
       drawShapeTint(shape, glassSettings.surfaceColor(tintColor))
     },
-  ).connectedGlassRim(
-    shape = shape,
-    joinedAtTop = false,
-    strength = glowStrength * glassSettings.highlightStrength.coerceAtMost(1f),
   )
 }
