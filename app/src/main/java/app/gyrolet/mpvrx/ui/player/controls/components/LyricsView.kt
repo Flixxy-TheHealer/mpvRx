@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -51,6 +52,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,6 +95,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -101,6 +105,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
@@ -122,18 +129,12 @@ import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.utils.rememberAppHaptics
 import app.gyrolet.mpvrx.ui.liquidglass.LocalKyantPlayerBackdrop
-import app.gyrolet.mpvrx.ui.liquidglass.drawShapeTint
+import app.gyrolet.mpvrx.ui.liquidglass.controlLiquidGlassSurface
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassActive
-import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassEffects
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassTint
-import app.gyrolet.mpvrx.ui.liquidglass.rememberLiquidGlassSettings
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.InnerShadow
-import com.kyant.backdrop.shadow.Shadow
 import app.gyrolet.mpvrx.ui.player.PlaybackSession
 import app.gyrolet.mpvrx.ui.player.PlayerViewModel
 import app.gyrolet.mpvrx.ui.player.controls.components.sheets.LyricsTranslateDialog
@@ -986,12 +987,28 @@ fun LyricsView(
               val activeTextColor = MaterialTheme.colorScheme.onSurface
               val inactiveTextColor = MaterialTheme.colorScheme.onSurfaceVariant
               val onlineLabel = stringResource(R.string.lyrics_source_online)
+              val segmentNames = remember(embeddedLabel, onlineLabel) { listOf(embeddedLabel, onlineLabel) }
               val pixelsPerDp = density.density
               val selectSegment: (Int) -> Unit = { index ->
-                val source = if (index == 1) LyricsSourceType.ONLINE else LyricsSourceType.EMBEDDED
-                if (index != currentSelectedSegment) segmentHaptics.selection(true)
-                if (reducedMotion) motion.snapTo(index) else motion.select(index)
-                viewModel.switchLyricsSource(source)
+                if (index != currentSelectedSegment) {
+                  val source = if (index == 1) LyricsSourceType.ONLINE else LyricsSourceType.EMBEDDED
+                  segmentHaptics.selection(true)
+                  if (reducedMotion) motion.snapTo(index) else motion.select(index)
+                  viewModel.switchLyricsSource(source)
+                } else {
+                  if (reducedMotion) motion.snapTo(index) else motion.select(index)
+                }
+              }
+              val navigationMotionLayer: GraphicsLayerScope.() -> Unit = {
+                val frame = motion.frame
+                val scale = frame.trackScale
+                val stretch = frame.trackScaleX
+                val origin = frame.originX * pixelsPerDp
+                transformOrigin = TransformOrigin.Center
+                scaleX = scale * stretch
+                scaleY = scale
+                translationX = scale * (stretch * frame.panelOffset * pixelsPerDp + (1f - stretch) * (origin - size.width / 2f))
+                translationY = scale * frame.trackOffsetY * pixelsPerDp
               }
 
               LaunchedEffect(selectedSegment, motion, reducedMotion) {
@@ -1013,12 +1030,13 @@ fun LyricsView(
                   modifier = Modifier.fillMaxSize().padding(4.dp),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  listOf(embeddedLabel, onlineLabel).forEach { label ->
+                  segmentNames.forEach { label ->
                     Box(
                       modifier =
                         Modifier
                           .weight(1f)
                           .fillMaxHeight()
+                          .padding(horizontal = 12.dp)
                           .graphicsLayer {
                             val contentScale = if (active) motion.frame.contentScale else 1f
                             scaleX = contentScale
@@ -1040,7 +1058,8 @@ fun LyricsView(
               Box(
                 modifier =
                   Modifier
-                    .width(208.dp)
+                    .widthIn(min = 208.dp)
+                    .width(IntrinsicSize.Max)
                     .height(38.dp)
                     .onSizeChanged { motion.resize(it.width / pixelsPerDp, it.height / pixelsPerDp) }
                     .then(
@@ -1093,22 +1112,22 @@ fun LyricsView(
                     ).lyricsLiquidGlassSurface(
                       shape = CircleShape,
                       tintColor = liquidGlassTint(),
-                      shadowElevation = 6.dp,
-                    ).clip(CircleShape)
-                    .drawWithContent {
+                      shadowElevation = 8.dp,
+                      layerBlock = if (reducedMotion) null else navigationMotionLayer,
+                    ).drawWithContent {
                       drawContent()
                       drawNavigationJellyGlow(motion.frame, accentColor)
                     },
               ) {
                 Box(
-                  Modifier.matchParentSize().drawWithContent {
+                  Modifier.matchParentSize().graphicsLayer(navigationMotionLayer).drawWithContent {
                     clipPath(navigationJellyPath(motion.frame, 2), ClipOp.Difference) {
                       this@drawWithContent.drawContent()
                     }
                   },
                 ) { segmentLabels(false) }
                 Box(
-                  Modifier.matchParentSize().drawWithContent {
+                  Modifier.matchParentSize().graphicsLayer(navigationMotionLayer).drawWithContent {
                     val pillPath = navigationJellyPath(motion.frame, 2)
                     drawPath(pillPath, selectedPillColor)
                     clipPath(pillPath) {
@@ -1117,27 +1136,22 @@ fun LyricsView(
                     }
                   },
                 ) { segmentLabels(true) }
-                Row(Modifier.matchParentSize().padding(horizontal = 4.dp)) {
-                  Box(
-                    Modifier
-                      .weight(1f)
-                      .fillMaxHeight()
-                      .clip(CircleShape)
-                      .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                      ) { selectSegment(0) },
-                  )
-                  Box(
-                    Modifier
-                      .weight(1f)
-                      .fillMaxHeight()
-                      .clip(CircleShape)
-                      .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                      ) { selectSegment(1) },
-                  )
+                Row(Modifier.matchParentSize().padding(horizontal = 4.dp).selectableGroup()) {
+                  segmentNames.forEachIndexed { index, label ->
+                    Box(
+                      Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .selectable(
+                          selected = selectedSegment == index,
+                          role = Role.Tab,
+                          interactionSource = remember { MutableInteractionSource() },
+                          indication = null,
+                        ) { selectSegment(index) }
+                        .semantics { contentDescription = label },
+                    )
+                  }
                 }
               }
             } else if (glassEnabled) {
@@ -1792,30 +1806,11 @@ private fun JumpToActiveLineButton(
 ) {
   val activeAbove = activeLineIndex >= 0 && activeLineIndex < listState.firstVisibleItemIndex
   val glassEnabled = liquidGlassActive() && LocalKyantPlayerBackdrop.current != null
-  Surface(
-    onClick = onClick,
-    shape = RoundedCornerShape(50),
-    color = if (glassEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-    shadowElevation = if (glassEnabled) 0.dp else 2.dp,
-    modifier =
-      Modifier
-        .height(28.dp)
-        .then(
-          if (glassEnabled) {
-            Modifier.lyricsLiquidGlassSurface(
-              shape = CircleShape,
-              tintColor = liquidGlassTint(),
-              shadowElevation = 5.dp,
-            )
-          } else {
-            Modifier
-          },
-        ),
-  ) {
+  val pillContent: @Composable () -> Unit = {
     Row(
-      modifier = Modifier.padding(horizontal = 9.dp),
+      modifier = Modifier.padding(horizontal = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(2.dp),
+      horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
       Icon(
         imageVector =
@@ -1835,6 +1830,38 @@ private fun JumpToActiveLineButton(
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
       )
+    }
+  }
+  if (glassEnabled) {
+    // Plain Box avoids Material3 Surface(onClick)'s automatic 48dp minimum touch wrapper,
+    // which previously drew a giant outer glass pill around the 28dp inner chip.
+    Box(
+      modifier =
+        Modifier
+          .height(28.dp)
+          .lyricsLiquidGlassSurface(
+            shape = CircleShape,
+            tintColor = liquidGlassTint(),
+            shadowElevation = 6.dp,
+          ).clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            role = Role.Button,
+            onClick = onClick,
+          ),
+      contentAlignment = Alignment.Center,
+    ) {
+      pillContent()
+    }
+  } else {
+    Surface(
+      onClick = onClick,
+      shape = RoundedCornerShape(50),
+      color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+      shadowElevation = 2.dp,
+      modifier = Modifier.height(28.dp),
+    ) {
+      pillContent()
     }
   }
 }
@@ -2401,43 +2428,14 @@ internal fun String.hasRtlDirection(): Boolean =
 private fun Modifier.lyricsLiquidGlassSurface(
   shape: androidx.compose.ui.graphics.Shape,
   tintColor: Color,
-  shadowElevation: Dp = 3.dp,
+  shadowElevation: Dp = 6.dp,
   glowStrength: Float = 1f,
-): Modifier {
-  val backdrop = LocalKyantPlayerBackdrop.current ?: return this
-  val glassSettings = rememberLiquidGlassSettings()
-  val reducedMotion = AppMotion.playerReducedMotion()
-  val highlightAlpha = (if (reducedMotion) 0.22f else 0.42f) * glowStrength
-  return drawBackdrop(
-    backdrop = backdrop,
-    shape = { shape },
-    effects = {
-      liquidGlassEffects(
-        glassSettings,
-        blurRadius = 6.dp.toPx(),
-        refractionHeight = 12.dp.toPx(),
-        refractionAmount = 20.dp.toPx(),
-        vibrant = true,
-        refractionEnabled = !reducedMotion,
-      )
-    },
-    highlight = {
-      glassSettings.highlight(Highlight.Ambient.copy(alpha = highlightAlpha))
-    },
-    shadow = {
-      Shadow(
-        radius = shadowElevation,
-        color = Color.Black.copy(alpha = 0.16f * glowStrength),
-      )
-    },
-    innerShadow = {
-      InnerShadow(
-        radius = 2.dp,
-        color = Color.White.copy(alpha = 0.18f * glowStrength),
-      )
-    },
-    onDrawSurface = {
-      drawShapeTint(shape, glassSettings.surfaceColor(tintColor))
-    },
+  layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
+): Modifier =
+  controlLiquidGlassSurface(
+    shape = shape,
+    tintColor = tintColor,
+    shadowElevation = shadowElevation,
+    glowStrength = glowStrength,
+    layerBlock = layerBlock,
   )
-}

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
@@ -52,11 +53,14 @@ import app.gyrolet.mpvrx.preferences.LiquidGlassHighlightStyle
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.BackdropEffectScope
+import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.awaitFrame
@@ -147,6 +151,67 @@ fun liquidGlassTint(
     pressed -> colors.onSurface.copy(alpha = 0.16f)
     else -> colors.onSurface.copy(alpha = 0.08f)
   }
+}
+
+/**
+ * Shared optical Liquid Glass surface for player & lyrics controls, matching the owner's
+ * Home/Music/Profile navigation bar optics (24dp lens refraction, 0.58f ambient specular
+ * highlight, remembered Highlight/Shadow/InnerShadow objects, optional layerBlock motion).
+ */
+@Composable
+fun Modifier.controlLiquidGlassSurface(
+  shape: Shape,
+  tintColor: Color,
+  shadowElevation: Dp = 8.dp,
+  glowStrength: Float = 1f,
+  shapeProvider: (() -> Shape)? = null,
+  layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
+): Modifier {
+  val backdrop = LocalKyantPlayerBackdrop.current ?: return this
+  val glassSettings = rememberLiquidGlassSettings()
+  val reducedMotion = app.gyrolet.mpvrx.ui.theme.AppMotion.playerReducedMotion()
+  val currentShape = shapeProvider ?: { shape }
+  val highlight =
+    remember(glassSettings, reducedMotion, glowStrength) {
+      glassSettings.highlight(
+        Highlight.Ambient.copy(alpha = (if (reducedMotion) 0.28f else 0.58f) * glowStrength),
+      )
+    }
+  val shadow =
+    remember(shadowElevation, glowStrength) {
+      Shadow(
+        radius = shadowElevation,
+        color = Color.Black.copy(alpha = 0.14f * glowStrength),
+      )
+    }
+  val innerShadow =
+    remember(glowStrength) {
+      InnerShadow(
+        radius = 2.dp,
+        color = Color.White.copy(alpha = 0.18f * glowStrength),
+      )
+    }
+  return drawBackdrop(
+    backdrop = backdrop,
+    shape = currentShape,
+    effects = {
+      liquidGlassEffects(
+        glassSettings,
+        blurRadius = 8.dp.toPx(),
+        refractionHeight = 24.dp.toPx(),
+        refractionAmount = 24.dp.toPx(),
+        vibrant = true,
+        refractionEnabled = !reducedMotion,
+      )
+    },
+    layerBlock = layerBlock,
+    highlight = { highlight },
+    shadow = { shadow },
+    innerShadow = { innerShadow },
+    onDrawSurface = {
+      drawShapeTint(currentShape(), glassSettings.surfaceColor(tintColor))
+    },
+  )
 }
 
 data class LiquidGlassSettings(

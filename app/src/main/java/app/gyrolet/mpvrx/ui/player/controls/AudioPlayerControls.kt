@@ -193,12 +193,10 @@ import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.liquidglass.LiquidIconButton
 import app.gyrolet.mpvrx.ui.liquidglass.LocalKyantPlayerBackdrop
 import app.gyrolet.mpvrx.ui.liquidglass.connectedGlassRim
-import app.gyrolet.mpvrx.ui.liquidglass.drawShapeTint
+import app.gyrolet.mpvrx.ui.liquidglass.controlLiquidGlassSurface
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassActive
-import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassEffects
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassTint
 import app.gyrolet.mpvrx.ui.liquidglass.outsideShadow
-import app.gyrolet.mpvrx.ui.liquidglass.rememberLiquidGlassSettings
 import app.gyrolet.mpvrx.ui.player.AudioQuality
 import app.gyrolet.mpvrx.ui.player.BEST_PART_MIN_DURATION_MS
 import app.gyrolet.mpvrx.ui.player.EmbeddedMotionArtwork
@@ -4908,45 +4906,14 @@ private fun Modifier.audioLiquidGlassSurface(
   shadowElevation: Dp = 8.dp,
   glowStrength: Float = 1f,
   shapeProvider: (() -> Shape)? = null,
-): Modifier {
-  val backdrop = LocalKyantPlayerBackdrop.current ?: return this
-  val glassSettings = rememberLiquidGlassSettings()
-  val reducedMotion = AppMotion.playerReducedMotion()
-  val highlightAlpha = (if (reducedMotion) 0.22f else 0.42f) * glowStrength
-  val currentShape = shapeProvider ?: { shape }
-  return drawBackdrop(
-    backdrop = backdrop,
-    shape = currentShape,
-    effects = {
-      liquidGlassEffects(
-        glassSettings,
-        blurRadius = 6.dp.toPx(),
-        refractionHeight = 14.dp.toPx(),
-        refractionAmount = 26.dp.toPx(),
-        vibrant = true,
-        refractionEnabled = !reducedMotion,
-      )
-    },
-    highlight = {
-      glassSettings.highlight(Highlight.Ambient.copy(alpha = highlightAlpha))
-    },
-    shadow = {
-      Shadow(
-        radius = shadowElevation,
-        color = Color.Black.copy(alpha = 0.16f * glowStrength),
-      )
-    },
-    innerShadow = {
-      InnerShadow(
-        radius = 2.dp,
-        color = Color.White.copy(alpha = 0.18f * glowStrength),
-      )
-    },
-    onDrawSurface = {
-      drawShapeTint(currentShape(), glassSettings.surfaceColor(tintColor))
-    },
+): Modifier =
+  controlLiquidGlassSurface(
+    shape = shape,
+    tintColor = tintColor,
+    shadowElevation = shadowElevation,
+    glowStrength = glowStrength,
+    shapeProvider = shapeProvider,
   )
-}
 
 @Composable
 private fun ExpressiveTransportSideButton(

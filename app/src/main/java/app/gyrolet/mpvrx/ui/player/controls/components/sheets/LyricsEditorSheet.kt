@@ -78,15 +78,9 @@ import app.gyrolet.mpvrx.presentation.components.PlayerSheet
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
 import app.gyrolet.mpvrx.ui.liquidglass.LocalKyantPlayerBackdrop
-import app.gyrolet.mpvrx.ui.liquidglass.drawShapeTint
+import app.gyrolet.mpvrx.ui.liquidglass.controlLiquidGlassSurface
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassActive
-import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassEffects
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassTint
-import app.gyrolet.mpvrx.ui.liquidglass.rememberLiquidGlassSettings
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.InnerShadow
-import com.kyant.backdrop.shadow.Shadow
 import app.gyrolet.mpvrx.ui.player.PlaybackPhase
 import app.gyrolet.mpvrx.ui.player.PlaybackSession
 import app.gyrolet.mpvrx.ui.player.PlayerViewModel
@@ -132,8 +126,6 @@ fun LyricsEditAction(
     val pressed by interactionSource.collectIsPressedAsState()
     val backdrop = LocalKyantPlayerBackdrop.current
     val glassEnabled = liquidGlassActive()
-    val glassSettings = rememberLiquidGlassSettings()
-    val reducedMotion = AppMotion.playerReducedMotion()
     val shape =
       rememberConnectedShape(
         connectedIndex,
@@ -149,33 +141,11 @@ fun LyricsEditAction(
         modifier =
           modifier
             .appPressFeedback(interactionSource, enabled, pressedScale = 0.95f)
-            .drawBackdrop(
-              backdrop = backdrop,
-              shape = { shape },
-              effects = {
-                liquidGlassEffects(
-                  glassSettings,
-                  blurRadius = 6.dp.toPx(),
-                  refractionHeight = 12.dp.toPx(),
-                  refractionAmount = 20.dp.toPx(),
-                  vibrant = true,
-                  refractionEnabled = !reducedMotion,
-                )
-              },
-              highlight = {
-                glassSettings.highlight(
-                  Highlight.Ambient.copy(alpha = (if (reducedMotion) 0.22f else 0.42f) * glowStrength),
-                )
-              },
-              shadow = {
-                Shadow(radius = 3.dp, color = Color.Black.copy(alpha = 0.16f * glowStrength))
-              },
-              innerShadow = {
-                InnerShadow(radius = 2.dp, color = Color.White.copy(alpha = 0.18f * glowStrength))
-              },
-              onDrawSurface = {
-                drawShapeTint(shape, glassSettings.surfaceColor(tintColor))
-              },
+            .controlLiquidGlassSurface(
+              shape = shape,
+              tintColor = tintColor,
+              shadowElevation = 3.dp,
+              glowStrength = glowStrength,
             ).clip(shape)
             .clickable(
               interactionSource = interactionSource,
