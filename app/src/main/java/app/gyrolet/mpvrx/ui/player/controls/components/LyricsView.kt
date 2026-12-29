@@ -25,8 +25,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -81,16 +83,21 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -108,8 +115,12 @@ import app.gyrolet.mpvrx.domain.lyrics.SyncedLine
 import app.gyrolet.mpvrx.preferences.AudioPreferences
 import app.gyrolet.mpvrx.preferences.LyricsTranslationDisplayMode
 import app.gyrolet.mpvrx.preferences.preference.collectAsState
+import app.gyrolet.mpvrx.ui.browser.NavigationJellyMotion
+import app.gyrolet.mpvrx.ui.browser.drawNavigationJellyGlow
+import app.gyrolet.mpvrx.ui.browser.navigationJellyPath
 import app.gyrolet.mpvrx.ui.icons.Icon
 import app.gyrolet.mpvrx.ui.icons.Icons
+import app.gyrolet.mpvrx.ui.utils.rememberAppHaptics
 import app.gyrolet.mpvrx.ui.liquidglass.LocalKyantPlayerBackdrop
 import app.gyrolet.mpvrx.ui.liquidglass.drawShapeTint
 import app.gyrolet.mpvrx.ui.liquidglass.liquidGlassActive
@@ -964,69 +975,168 @@ fun LyricsView(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             if (glassEnabled && !isAudiobook) {
-              // Single grouped glass capsule for Embedded | Online with a Monet-tinted selected thumb.
-              val embeddedThumbColor by animateColorAsState(
-                targetValue = if (isEmbeddedSelected) liquidGlassTint(selected = true) else Color.Transparent,
-                animationSpec = if (AppMotion.playerReducedMotion()) androidx.compose.animation.core.snap() else AppMotion.Effect.Color,
-                label = "embeddedSegmentTint",
-              )
-              val onlineThumbColor by animateColorAsState(
-                targetValue = if (isOnlineSelected) liquidGlassTint(selected = true) else Color.Transparent,
-                animationSpec = if (AppMotion.playerReducedMotion()) androidx.compose.animation.core.snap() else AppMotion.Effect.Color,
-                label = "onlineSegmentTint",
-              )
-              Row(
+              // Single grouped glass capsule for Embedded | Online with the nav bar's 1:1 iOS jelly spring.
+              val reducedMotion = AppMotion.playerReducedMotion()
+              val segmentHaptics = rememberAppHaptics()
+              val selectedSegment = if (isOnlineSelected) 1 else 0
+              val currentSelectedSegment by rememberUpdatedState(selectedSegment)
+              val motion = remember { NavigationJellyMotion(initialIndex = selectedSegment, tabCount = 2) }
+              val accentColor = MaterialTheme.colorScheme.primary
+              val selectedPillColor = liquidGlassTint(selected = true)
+              val activeTextColor = MaterialTheme.colorScheme.onSurface
+              val inactiveTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+              val onlineLabel = stringResource(R.string.lyrics_source_online)
+              val pixelsPerDp = density.density
+              val selectSegment: (Int) -> Unit = { index ->
+                val source = if (index == 1) LyricsSourceType.ONLINE else LyricsSourceType.EMBEDDED
+                if (index != currentSelectedSegment) segmentHaptics.selection(true)
+                if (reducedMotion) motion.snapTo(index) else motion.select(index)
+                viewModel.switchLyricsSource(source)
+              }
+
+              LaunchedEffect(selectedSegment, motion, reducedMotion) {
+                if (reducedMotion) motion.snapTo(selectedSegment) else motion.select(selectedSegment)
+              }
+              LaunchedEffect(motion.running, reducedMotion) {
+                if (!motion.running || reducedMotion) return@LaunchedEffect
+                var previousFrame = withFrameNanos { it }
+                while (motion.running) {
+                  withFrameNanos { now ->
+                    motion.advance((now - previousFrame) / 1_000_000_000.0)
+                    previousFrame = now
+                  }
+                }
+              }
+
+              val segmentLabels: @Composable (Boolean) -> Unit = { active ->
+                Row(
+                  modifier = Modifier.fillMaxSize().padding(4.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  listOf(embeddedLabel, onlineLabel).forEach { label ->
+                    Box(
+                      modifier =
+                        Modifier
+                          .weight(1f)
+                          .fillMaxHeight()
+                          .graphicsLayer {
+                            val contentScale = if (active) motion.frame.contentScale else 1f
+                            scaleX = contentScale
+                            scaleY = contentScale
+                          },
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (active) activeTextColor else inactiveTextColor,
+                        maxLines = 1,
+                      )
+                    }
+                  }
+                }
+              }
+
+              Box(
                 modifier =
                   Modifier
-                    .height(36.dp)
-                    .lyricsLiquidGlassSurface(
+                    .width(208.dp)
+                    .height(38.dp)
+                    .onSizeChanged { motion.resize(it.width / pixelsPerDp, it.height / pixelsPerDp) }
+                    .then(
+                      if (reducedMotion) {
+                        Modifier
+                      } else {
+                        Modifier.pointerInput(motion, pixelsPerDp) {
+                          awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            motion.begin(down.position.x / pixelsPerDp, down.position.y / pixelsPerDp)
+                            var claimed = false
+                            var finished = false
+                            try {
+                              while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (!motion.dragging) {
+                                  finished = true
+                                  break
+                                }
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (event.changes.count { it.pressed } > 1) break
+                                val delta = change.position - down.position
+                                if (maxOf(abs(delta.x), abs(delta.y)) > viewConfiguration.touchSlop) {
+                                  claimed = true
+                                }
+                                if (claimed) change.consume()
+                                awaitPointerEvent(PointerEventPass.Main)
+                                if (!motion.dragging) {
+                                  finished = true
+                                  break
+                                }
+                                if (change.isConsumed && !claimed) break
+                                motion.drag(delta.x / pixelsPerDp, delta.y / pixelsPerDp)
+                                if (!change.pressed) {
+                                  val target = motion.finish()
+                                  finished = true
+                                  selectSegment(target)
+                                  change.consume()
+                                  break
+                                }
+                              }
+                            } finally {
+                              if (!finished) {
+                                if (reducedMotion) motion.snapTo(currentSelectedSegment) else motion.select(currentSelectedSegment)
+                              }
+                            }
+                          }
+                        }
+                      },
+                    ).lyricsLiquidGlassSurface(
                       shape = CircleShape,
                       tintColor = liquidGlassTint(),
                       shadowElevation = 6.dp,
-                    ).padding(3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ).clip(CircleShape)
+                    .drawWithContent {
+                      drawContent()
+                      drawNavigationJellyGlow(motion.frame, accentColor)
+                    },
               ) {
                 Box(
-                  modifier =
-                    Modifier
-                      .height(30.dp)
-                      .clip(CircleShape)
-                      .background(embeddedThumbColor)
-                      .clickable(onClick = { viewModel.switchLyricsSource(LyricsSourceType.EMBEDDED) }),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Text(
-                    text = embeddedLabel,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color =
-                      if (isEmbeddedSelected) {
-                        MaterialTheme.colorScheme.onSurface
-                      } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                      },
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                  )
-                }
+                  Modifier.matchParentSize().drawWithContent {
+                    clipPath(navigationJellyPath(motion.frame, 2), ClipOp.Difference) {
+                      this@drawWithContent.drawContent()
+                    }
+                  },
+                ) { segmentLabels(false) }
                 Box(
-                  modifier =
+                  Modifier.matchParentSize().drawWithContent {
+                    val pillPath = navigationJellyPath(motion.frame, 2)
+                    drawPath(pillPath, selectedPillColor)
+                    clipPath(pillPath) {
+                      drawNavigationJellyGlow(motion.frame, accentColor)
+                      this@drawWithContent.drawContent()
+                    }
+                  },
+                ) { segmentLabels(true) }
+                Row(Modifier.matchParentSize().padding(horizontal = 4.dp)) {
+                  Box(
                     Modifier
-                      .height(30.dp)
+                      .weight(1f)
+                      .fillMaxHeight()
                       .clip(CircleShape)
-                      .background(onlineThumbColor)
-                      .clickable(onClick = { viewModel.switchLyricsSource(LyricsSourceType.ONLINE) }),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Text(
-                    text = stringResource(R.string.lyrics_source_online),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color =
-                      if (isOnlineSelected) {
-                        MaterialTheme.colorScheme.onSurface
-                      } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                      },
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                      .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                      ) { selectSegment(0) },
+                  )
+                  Box(
+                    Modifier
+                      .weight(1f)
+                      .fillMaxHeight()
+                      .clip(CircleShape)
+                      .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                      ) { selectSegment(1) },
                   )
                 }
               }
