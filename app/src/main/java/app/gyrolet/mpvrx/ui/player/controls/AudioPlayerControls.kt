@@ -2918,9 +2918,11 @@ fun AudioPlayerControls(
                   }
                 } else {
                   val hasAnyLoop = abLoopA != null || abLoopB != null
+                  val useCollapsedGlassPill = liquidGlassEnabled && hasAnyLoop
                   val abPillColor =
                     when {
-                      liquidGlassEnabled -> liquidGlassTint(selected = hasAnyLoop)
+                      useCollapsedGlassPill -> liquidGlassTint(selected = true)
+                      liquidGlassEnabled -> Color.Transparent
                       hasAnyLoop -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
                       else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.34f)
                     }
@@ -2930,7 +2932,7 @@ fun AudioPlayerControls(
                     modifier =
                       Modifier
                         .then(
-                          if (liquidGlassEnabled) {
+                          if (useCollapsedGlassPill) {
                             Modifier.audioLiquidGlassSurface(
                               shape = CircleShape,
                               tintColor = abPillColor,
